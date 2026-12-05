@@ -1,0 +1,24 @@
+orbitalk-dual-sip-widget/
+├── .github/
+│   └── workflows/
+│       └── build-apk.yml
+├── gradle/
+│   └── wrapper/
+│       └── gradle-wrapper.properties
+├── app/
+│   ├── build.gradle.kts
+│   └── src/
+│       └── main/
+│           ├── AndroidManifest.xml
+│           ├── java/com/azhar/orbitalkdialer/
+│           │   ├── CallRouter.kt
+│           │   ├── MainActivity.kt
+│           │   ├── OrbiTalkWidget.kt
+│           │   └── OrbiTalkWidgetReceiver.kt
+│           └── res/
+│               ├── values/
+│               │   └── strings.xml
+│               └── xml/
+│                   └── orbitalk_widget_info.xml
+├── build.gradle.kts
+└── settings.gradle.kts
