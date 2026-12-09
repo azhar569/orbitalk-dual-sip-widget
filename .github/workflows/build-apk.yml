@@ -1,0 +1,571 @@
+================================================================================
+FILE 1 OF 12: .github/workflows/build-apk.yml
+================================================================================
+name: Build Debug APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbitalk-dual-sip-widget-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+
+================================================================================
+FILE 2 OF 12: settings.gradle.kts
+================================================================================
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "OrbiTalkDualSipWidget"
+include(":app")
+
+
+================================================================================
+FILE 3 OF 12: build.gradle.kts
+================================================================================
+plugins {
+    id("com.android.application") version "9.0.1" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10" apply false
+}
+
+
+================================================================================
+FILE 4 OF 12: gradle/wrapper/gradle-wrapper.properties
+================================================================================
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-9.1.0-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+
+
+================================================================================
+FILE 5 OF 12: app/build.gradle.kts
+================================================================================
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.azhar.orbitalkdialer"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.azhar.orbitalkdialer"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.material3:material3:1.3.1")
+    implementation("androidx.glance:glance-appwidget:1.2.0")
+    implementation("androidx.glance:glance-material3:1.2.0")
+}
+
+
+================================================================================
+FILE 6 OF 12: app/src/main/AndroidManifest.xml
+================================================================================
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <queries>
+        <package android:name="com.race.orbitalk" />
+        <intent>
+            <action android:name="android.intent.action.CALL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="sip" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".OrbiTalkWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/orbitalk_widget_info" />
+        </receiver>
+    </application>
+</manifest>
+
+
+================================================================================
+FILE 7 OF 12: app/src/main/res/values/strings.xml
+================================================================================
+<resources>
+    <string name="app_name">OrbiTalk Dialer</string>
+    <string name="widget_name">OrbiTalk Dual + SIP Dial</string>
+    <string name="widget_description">One-tap SIM 1, SIM 2, OrbiTalk, and SIP dialer widget</string>
+</resources>
+
+
+================================================================================
+FILE 8 OF 12: app/src/main/res/xml/orbitalk_widget_info.xml
+================================================================================
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />
+
+
+================================================================================
+FILE 9 OF 12: app/src/main/java/com/azhar/orbitalkdialer/CallRouter.kt
+================================================================================
+package com.azhar.orbitalkdialer
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.telecom.TelecomManager
+import androidx.core.content.ContextCompat
+
+enum class DialLine {
+    SIM_1,
+    SIM_2,
+    ORBITALK,
+    SIP_URI
+}
+
+object CallRouter {
+
+    private const val PREFS_NAME = "multi_dialer_prefs"
+    private const val KEY_NUMBER = "target_number"
+    private const val KEY_SIP_DOMAIN = "sip_domain"
+    private const val ORBITALK_PKG = "com.race.orbitalk"
+
+    fun saveConfig(context: Context, number: String, sipDomain: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_NUMBER, number.trim())
+            .putString(KEY_SIP_DOMAIN, sipDomain.trim())
+            .apply()
+    }
+
+    fun getSavedNumber(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_NUMBER, "01700000000") ?: "01700000000"
+
+    fun getSavedSipDomain(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SIP_DOMAIN, "sip.race.net.bd") ?: "sip.race.net.bd"
+
+    fun buildIntent(context: Context, rawNumber: String, line: DialLine): Intent {
+        val cleanNumber = rawNumber.filter { it.isDigit() || it == '+' }.ifEmpty { "01700000000" }
+        val hasCallPerm = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasPhoneState = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+
+        return when (line) {
+            DialLine.SIM_1, DialLine.SIM_2 -> {
+                val slotIndex = if (line == DialLine.SIM_1) 0 else 1
+                val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                Intent(action, Uri.parse("tel:$cleanNumber")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (hasPhoneState) {
+                        val telecom = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                        val accounts = telecom.callCapablePhoneAccounts
+                        if (accounts.size > slotIndex) {
+                            putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accounts[slotIndex])
+                        }
+                    }
+                }
+            }
+
+            DialLine.ORBITALK -> {
+                val uri = Uri.parse("tel:$cleanNumber")
+                val orbitalkIntent = Intent(Intent.ACTION_DIAL, uri).apply {
+                    setPackage(ORBITALK_PKG)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (orbitalkIntent.resolveActivity(context.packageManager) != null) {
+                    orbitalkIntent
+                } else {
+                    Intent(Intent.ACTION_DIAL, uri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+            }
+
+            DialLine.SIP_URI -> {
+                val domain = getSavedSipDomain(context)
+                val sipUri = Uri.parse("sip:$cleanNumber@$domain")
+                val sipIntent = Intent(Intent.ACTION_DIAL, sipUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (sipIntent.resolveActivity(context.packageManager) != null) {
+                    sipIntent
+                } else {
+                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanNumber")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+================================================================================
+FILE 10 OF 12: app/src/main/java/com/azhar/orbitalkdialer/OrbiTalkWidgetReceiver.kt
+================================================================================
+package com.azhar.orbitalkdialer
+
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+
+class OrbiTalkWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = OrbiTalkWidget()
+}
+
+
+================================================================================
+FILE 11 OF 12: app/src/main/java/com/azhar/orbitalkdialer/OrbiTalkWidget.kt
+================================================================================
+package com.azhar.orbitalkdialer
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.Button
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+
+class OrbiTalkWidget : GlanceAppWidget() {
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val number = CallRouter.getSavedNumber(context)
+        provideContent {
+            MultiLineWidgetContent(context, number)
+        }
+    }
+
+    @Composable
+    private fun MultiLineWidgetContent(context: Context, targetNumber: String) {
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .background(ColorProvider(android.graphics.Color.parseColor("#0F172A")))
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Dial: $targetNumber",
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(
+                        color = ColorProvider(android.graphics.Color.WHITE),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+                Button(
+                    text = "Edit",
+                    onClick = actionStartActivity<MainActivity>()
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.height(10.dp))
+
+            Row(modifier = GlanceModifier.fillMaxWidth()) {
+                Button(
+                    text = "SIM 1",
+                    modifier = GlanceModifier.defaultWeight(),
+                    onClick = actionStartActivity(
+                        CallRouter.buildIntent(context, targetNumber, DialLine.SIM_1)
+                    )
+                )
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                Button(
+                    text = "SIM 2",
+                    modifier = GlanceModifier.defaultWeight(),
+                    onClick = actionStartActivity(
+                        CallRouter.buildIntent(context, targetNumber, DialLine.SIM_2)
+                    )
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.height(6.dp))
+
+            Row(modifier = GlanceModifier.fillMaxWidth()) {
+                Button(
+                    text = "OrbiTalk",
+                    modifier = GlanceModifier.defaultWeight(),
+                    onClick = actionStartActivity(
+                        CallRouter.buildIntent(context, targetNumber, DialLine.ORBITALK)
+                    )
+                )
+                Spacer(modifier = GlanceModifier.width(6.dp))
+                Button(
+                    text = "SIP",
+                    modifier = GlanceModifier.defaultWeight(),
+                    onClick = actionStartActivity(
+                        CallRouter.buildIntent(context, targetNumber, DialLine.SIP_URI)
+                    )
+                )
+            }
+        }
+    }
+}
+
+
+================================================================================
+FILE 12 OF 12: app/src/main/java/com/azhar/orbitalkdialer/MainActivity.kt
+================================================================================
+package com.azhar.orbitalkdialer
+
+import android.Manifest
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+
+            var phoneNumber by remember { mutableStateOf(CallRouter.getSavedNumber(context)) }
+            var sipDomain by remember { mutableStateOf(CallRouter.getSavedSipDomain(context)) }
+
+            val permissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { }
+
+            LaunchedEffect(Unit) {
+                permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.CALL_PHONE,
+                        Manifest.permission.READ_PHONE_STATE
+                    )
+                )
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Dual SIM + SIP + OrbiTalk Dialer",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+
+                    OutlinedTextField(
+                        value = phoneNumber,
+                        onValueChange = { phoneNumber = it },
+                        label = { Text("Phone / IPTSP Number") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = sipDomain,
+                        onValueChange = { sipDomain = it },
+                        label = { Text("SIP Server Domain (for SIP button)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    Button(
+                        onClick = {
+                            CallRouter.saveConfig(context, phoneNumber, sipDomain)
+                            scope.launch {
+                                OrbiTalkWidget().updateAll(context)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Save & Sync to Home Widget")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    CallRouter.buildIntent(context, phoneNumber, DialLine.SIM_1)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("SIM 1") }
+
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    CallRouter.buildIntent(context, phoneNumber, DialLine.SIM_2)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("SIM 2") }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    CallRouter.buildIntent(context, phoneNumber, DialLine.ORBITALK)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("OrbiTalk") }
+
+                        OutlinedButton(
+                            onClick = {
+                                context.startActivity(
+                                    CallRouter.buildIntent(context, phoneNumber, DialLine.SIP_URI)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("SIP URI") }
+                    }
+                }
+            }
+        }
+    }
+}
